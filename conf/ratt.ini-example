@@ -12,6 +12,14 @@ ToolDesc=Example Tool
 TftWidth=320
 TftHeight=240
 
+; FbDefioRefreshEnabled=[True|False] - default=True
+; Periodically nudge fbtft/SPI framebuffers via pwrite() to prevent top-half freezes caused by fb_defio mmap races
+; FbDefioRefreshEnabled=True
+
+; FbDefioRefreshIntervalMs=<milliseconds> - default=2000
+; Interval between fb_defio full-screen refresh nudges (only active on fbtft/st7789/st7735 framebuffers)
+; FbDefioRefreshIntervalMs=2000
+
 ; NetworkInterfaceName=<ifc> - default=wlan0
 ; Name of primary network device.  If not found, it will find a likely one from the list (but might be wrong)
 ; NetworkInterfaceName=enp0s3

@@ -10,6 +10,9 @@ See the `conf/ratt.ini-example` and `conf/ratt-devhost.ini-example` files for re
 ### `[General]`
 - `Diags`: Display diagnostics overlays (true/false)
 - `ToolDesc`: Friendly name of the tool (e.g. "Laser Cutter")
+- `TftWidth` / `TftHeight`: Target TFT display dimensions in pixels (default `160` × `128`; set `320` × `240` for ST7789V)
+- `FbDefioRefreshEnabled`: Enable periodic `pwrite()` safeguard on `fbtft`/SPI framebuffers to prevent partial-screen freezes from `fb_defio` `mmap` page-tracking races (default `True`)
+- `FbDefioRefreshIntervalMs`: Interval in milliseconds between `fb_defio` safeguard refreshes (default `2000`)
 - `NetworkInterfaceName`: Network interface name (e.g. `wlan0`)
 - `NodeId`: Unique node identifier
 

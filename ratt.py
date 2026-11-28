@@ -58,6 +58,10 @@ class MainApp(QObject):
 
     def __init__(self):
         QObject.__init__(self)
+        self.target_fb = None
+        self._fb_refresh_timer = None
+        self._fb_refresh_fd = None
+        self._fb_refresh_size = 0
         self.enableBacklight()
         self.createApp()
         self.setupSignalWakeup()
@@ -140,12 +144,42 @@ class MainApp(QObject):
             return '/dev/fb0'
         return None
 
+    @staticmethod
+    def isFbtftFramebuffer(fb_path):
+        if not fb_path:
+            return False
+        fb_name = os.path.basename(fb_path)
+        name_file = f'/sys/class/graphics/{fb_name}/name'
+        if os.path.exists(name_file):
+            try:
+                with open(name_file, 'r') as f:
+                    name = f.read().strip().lower()
+                    return ('st7789' in name or 'fbtft' in name or 'st7735' in name)
+            except Exception:
+                pass
+        return False
+
+    @staticmethod
+    def getFramebufferSize(fb_path, fallback_width=320, fallback_height=240):
+        fb_name = os.path.basename(fb_path)
+        try:
+            with open(f'/sys/class/graphics/{fb_name}/stride', 'r') as f:
+                stride = int(f.read().strip())
+            with open(f'/sys/class/graphics/{fb_name}/virtual_size', 'r') as f:
+                parts = f.read().strip().split(',')
+                height = int(parts[1])
+            if stride > 0 and height > 0:
+                return stride * height
+        except Exception:
+            pass
+        return max(0, int(fallback_width) * int(fallback_height) * 2)
+
     def createApp(self):
         if not self.app:
-            target_fb = self.detectFramebuffer()
-            if target_fb:
-                os.environ['QT_QPA_PLATFORM'] = f'linuxfb:fb={target_fb}'
-                print(f"Using display framebuffer: {target_fb}")
+            self.target_fb = self.detectFramebuffer()
+            if self.target_fb:
+                os.environ['QT_QPA_PLATFORM'] = f'linuxfb:fb={self.target_fb}'
+                print(f"Using display framebuffer: {self.target_fb}")
 
             self.app = QGuiApplication(sys.argv)
 
@@ -165,6 +199,84 @@ class MainApp(QObject):
             print("creating engine")
             self.engine = RattAppEngine()
             self.engine.exit.connect(self.exit)
+            self.engine.config.configChanged.connect(self.configureFbRefresh)
+            self.configureFbRefresh()
+
+    def stopFbRefresh(self):
+        if self._fb_refresh_timer:
+            try:
+                self._fb_refresh_timer.stop()
+            except Exception:
+                pass
+            self._fb_refresh_timer = None
+        if self._fb_refresh_fd is not None:
+            try:
+                os.close(self._fb_refresh_fd)
+            except Exception:
+                pass
+            self._fb_refresh_fd = None
+        self._fb_refresh_size = 0
+
+    def configureFbRefresh(self):
+        self.stopFbRefresh()
+
+        if not self.engine or not self.target_fb:
+            return
+
+        raw_enabled = self.engine.config.value('General.FbDefioRefreshEnabled')
+        if isinstance(raw_enabled, str):
+            enabled = raw_enabled.strip().lower() in ('1', 'true', 'yes', 'on')
+        else:
+            enabled = bool(raw_enabled)
+
+        try:
+            interval_ms = int(self.engine.config.value('General.FbDefioRefreshIntervalMs'))
+        except (TypeError, ValueError):
+            interval_ms = 2000
+
+        if not enabled or interval_ms <= 0:
+            return
+
+        if not self.isFbtftFramebuffer(self.target_fb):
+            return
+
+        fb_size = self.getFramebufferSize(
+            self.target_fb,
+            self.engine.config.value('General.TftWidth'),
+            self.engine.config.value('General.TftHeight'),
+        )
+        if fb_size < 4:
+            return
+
+        try:
+            self._fb_refresh_fd = os.open(self.target_fb, os.O_RDWR)
+            self._fb_refresh_size = fb_size
+        except Exception as e:
+            print(f"Unable to open {self.target_fb} for fb_defio refresh safeguard: {e}")
+            self._fb_refresh_fd = None
+            return
+
+        self._fb_refresh_timer = QTimer(self)
+        self._fb_refresh_timer.setInterval(interval_ms)
+        self._fb_refresh_timer.timeout.connect(self.refreshFramebuffer)
+        self._fb_refresh_timer.start()
+        print(f"Enabled fb_defio refresh safeguard on {self.target_fb} (every {interval_ms} ms, size={fb_size} bytes)")
+
+    def refreshFramebuffer(self):
+        if self._fb_refresh_fd is None or self._fb_refresh_size < 4:
+            return
+        try:
+            # Touch first and last 2 bytes via pwrite() (bypassing mmap page-fault tracking)
+            # so fbtft's dirty_lines_start..dirty_lines_end spans the full display even if
+            # fb_defio loses PTE write-protection on upper pages.
+            first_px = os.pread(self._fb_refresh_fd, 2, 0)
+            last_px = os.pread(self._fb_refresh_fd, 2, self._fb_refresh_size - 2)
+            if len(first_px) == 2 and len(last_px) == 2:
+                os.pwrite(self._fb_refresh_fd, first_px, 0)
+                os.pwrite(self._fb_refresh_fd, last_px, self._fb_refresh_size - 2)
+        except Exception as e:
+            print(f"Disabling fb_defio refresh safeguard due to error: {e}")
+            self.stopFbRefresh()
 
     def sig_handler(self, sig, frame):
         print('Caught signal %d, exiting.' % sig)
@@ -190,6 +302,7 @@ class MainApp(QObject):
         return self.app.exec_()
 
     def cleanup(self):
+        self.stopFbRefresh()
         try:
             signal.set_wakeup_fd(-1)
         except Exception:

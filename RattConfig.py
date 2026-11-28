@@ -184,6 +184,14 @@ class RattConfig(QObject):
     def General_TftHeight(self):
         return self.config['General.TftHeight']
 
+    @pyqtProperty(bool, notify=configChanged)
+    def General_FbDefioRefreshEnabled(self):
+        return self.config['General.FbDefioRefreshEnabled']
+
+    @pyqtProperty(int, notify=configChanged)
+    def General_FbDefioRefreshIntervalMs(self):
+        return self.config['General.FbDefioRefreshIntervalMs']
+
     @pyqtProperty(list, notify=configChanged)
     def GPIO_InputNames(self):
         return self.config['GPIO.InputNames'].split(',')
@@ -449,6 +457,8 @@ class RattConfig(QObject):
         self.addConfigBool('General', 'Diags', True)
         self.addConfigInt('General', 'TftWidth', 160)
         self.addConfigInt('General', 'TftHeight', 128)
+        self.addConfigBool('General', 'FbDefioRefreshEnabled', True)
+        self.addConfigInt('General', 'FbDefioRefreshIntervalMs', 2000)
         self.addConfig('General', 'ToolDesc', 'Tool')
         self.addConfig('General', 'NetworkInterfaceName', 'wlan0')
         self.addConfig('General', 'NodeId', None)
