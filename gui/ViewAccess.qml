@@ -54,7 +54,7 @@ View {
         allowed = activeMemberRecord.allowed;
         warningText = activeMemberRecord.warningText;
 
-        status.keyEscapeActive = true;
+        status.keyEscActive = true;
         status.keyReturnActive = true;
 
         var deniedTimeout = (typeof config !== "undefined" && config.Personality_AccessDeniedTimeoutMs) ? config.Personality_AccessDeniedTimeoutMs : 2500;
@@ -90,7 +90,7 @@ View {
         showTimer.stop();
         delayTimer.stop();
         scrollReason = false;
-        status.keyEscapeActive = false;
+        status.keyEscActive = false;
         status.keyReturnActive = false;
     }
 
